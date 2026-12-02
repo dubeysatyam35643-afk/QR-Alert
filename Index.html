@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+<base target="_top">
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px 14px;background:#f3f5f8;color:#172033;font:16px Arial,sans-serif}
+main{max-width:520px;margin:20px auto;background:#fff;padding:26px;border-radius:18px;box-shadow:0 8px 32px #17203312}
+h1{text-align:center;margin:0}.tag{text-align:center;color:#64748b;margin:8px 0 26px}
+label{display:block;font-weight:600;margin:14px 0 6px}input:not([type=checkbox]),textarea{width:100%;padding:13px;border:1px solid #ccd3dc;border-radius:9px;font-size:16px}
+textarea{min-height:110px}button,.btn{display:block;width:100%;padding:14px;border:0;border-radius:9px;background:#172033;color:#fff;text-align:center;text-decoration:none;font-size:16px;cursor:pointer;margin-top:14px}
+.green{background:#16834a}.muted{font-size:13px;color:#64748b;line-height:1.5}.hidden{display:none}.result{margin-top:16px;padding:14px;background:#eef8f1;border-radius:10px;overflow-wrap:anywhere}.card{padding:14px;border:1px solid #e1e5eb;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}img{display:block;max-width:220px;margin:18px auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Scan2Contact</h1><p class="tag">Scan. Notify. Connect.</p>
+<section id="register">
+<h3>Register your vehicle</h3>
+<form id="regForm">
+<label>Owner name</label><input id="name" maxlength="70" required>
+<label>Mobile number (India)</label><input id="phone" type="tel" placeholder="10-digit mobile number" required>
+<label>Vehicle name or registration</label><input id="vehicle" maxlength="50" placeholder="e.g. Honda City" required>
+<label class="muted"><input id="consent" type="checkbox" required> I consent to secure storage of these details and vehicle-related contact alerts.</label>
+<button class="green">Register vehicle</button></form><div id="regResult" aria-live="polite"></div>
+</section>
+<section id="contact" class="hidden">
+<h3>Contact vehicle owner</h3><p id="vehicleInfo" class="muted">Loading vehicle...</p>
+<p class="muted">Do not include sensitive personal information. The owner's phone number is not shown.</p>
+<form id="requestForm"><label>Your message</label><textarea id="message" minlength="5" maxlength="500" required placeholder="Your vehicle is blocking the exit..."></textarea><button>Send contact request</button></form><div id="requestResult" aria-live="polite"></div>
+</section>
+<section id="admin" class="hidden">
+<h3>Admin dashboard</h3><label>Private admin PIN</label><input id="pin" type="password"><button onclick="loadRequests()">View pending requests</button><div id="adminResult"></div>
+</section>
+</main>
+<script>
+const vehicleId = <?!= JSON.stringify(vehicleId) ?>;
+const adminMode = <?!= JSON.stringify(adminMode) ?>;
+const sections=['register','contact','admin'];
+function show(id){sections.forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id));}
+function err(el,e){el.textContent=e.message||String(e);}
+if(adminMode) show('admin');
+else if(vehicleId){show('contact');google.script.run.withSuccessHandler(v=>document.getElementById('vehicleInfo').textContent='Vehicle: '+v.vehicle+' | ID: '+v.id).withFailureHandler(e=>err(document.getElementById('requestResult'),e)).getVehicle(vehicleId);}
+document.getElementById('regForm').addEventListener('submit',e=>{
+ e.preventDefault();const out=document.getElementById('regResult');out.textContent='Registering...';
+ google.script.run.withSuccessHandler(v=>{
+  out.replaceChildren();const h=document.createElement('h3');h.textContent='Registration successful';
+  const p=document.createElement('p');p.textContent='Vehicle ID: '+v.id;
+  const img=document.createElement('img');img.alt='Vehicle QR code';img.src='https://api.qrserver.com/v1/create-qr-code/?size=220x220&data='+encodeURIComponent(v.qrUrl);
+  const a=document.createElement('a');a.href=v.qrUrl;a.target='_blank';a.rel='noopener';a.textContent='Open vehicle contact page';
+  const note=document.createElement('p');note.className='muted';note.textContent='Save this QR image and test it before printing.';
+  out.append(h,p,img,a,note);
+ }).withFailureHandler(e=>err(out,e)).registerVehicle({name:name.value,phone:phone.value,vehicle:vehicle.value,consent:consent.checked});
+});
+document.getElementById('requestForm').addEventListener('submit',e=>{
+ e.preventDefault();const out=document.getElementById('requestResult');out.textContent='Submitting...';
+ google.script.run.withSuccessHandler(r=>{out.textContent=r.message;document.getElementById('requestForm').reset();}).withFailureHandler(e=>err(out,e)).submitRequest({id:vehicleId,message:document.getElementById('message').value});
+});
+function loadRequests(){
+ const pinValue=document.getElementById('pin').value,out=document.getElementById('adminResult');out.textContent='Loading...';
+ google.script.run.withSuccessHandler(rows=>{
+  out.replaceChildren();if(!rows.length){out.textContent='No pending requests.';return;}
+  rows.forEach(r=>{
+   const c=document.createElement('div');c.className='card';
+   const h=document.createElement('h4');h.textContent=r.vehicleId+' — '+r.owner;
+   const m=document.createElement('p');m.textContent=r.message;
+   const d=document.createElement('p');d.className='muted';d.textContent=r.date;
+   const a=document.createElement('a');a.className='btn green';a.target='_blank';a.rel='noopener';a.href='https://wa.me/'+r.phone+'?text='+encodeURIComponent('Scan2Contact alert for '+r.vehicleId+': '+r.message+' Please check your vehicle.');a.textContent='Open WhatsApp to notify owner';
+   const b=document.createElement('button');b.textContent='Mark as notified';b.onclick=()=>google.script.run.withSuccessHandler(()=>c.remove()).withFailureHandler(e=>alert(e.message)).markNotified(pinValue,r.requestId);
+   c.append(h,m,d,a,b);out.append(c);
+  });
+ }).withFailureHandler(e=>err(out,e)).getAdminRequests(pinValue);
+}
+</script>
+</body></html>
